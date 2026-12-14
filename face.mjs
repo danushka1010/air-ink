@@ -1,9 +1,10 @@
 import {createVision} from './vision.mjs?v=1';
-import {createMesh} from './mesh.mjs?v=1';
+import {createMesh} from './mesh.mjs?v=3';
 
 const $ = id => document.getElementById(id);
-const ui = Object.fromEntries(['camera','photo','preview','photo-status','status','video','output','empty','strength','strength-value','mirror','compare','snapshot','clear-photo','demo'].map(id => [id,$(id)]));
+const ui = Object.fromEntries(['camera','photo','preview','photo-status','status','video','output','empty','strength','strength-value','mirror','compare','snapshot','clear-photo','demo','relight','expand','stage-card'].map(id => [id,$(id)]));
 const ctx = ui.output.getContext('2d', {alpha:false});
+const plate=document.createElement('canvas'), plateCtx=plate.getContext('2d',{alpha:false});
 const say = (id,text) => { if (ui[id].textContent !== text) ui[id].textContent = text; };
 const label=(id,text)=>{(ui[id].querySelector('span')||ui[id]).textContent=text;};
 let engine, mesh, stream, frame=0, mode='off', run=0, revision=0, source, comparing=false;
@@ -30,6 +31,7 @@ function stop(message='Камера выключена.') {
   stopTracks(stream);stream=null;
   ui.video.pause();ui.video.srcObject=null;
   ctx.clearRect(0,0,ui.output.width,ui.output.height);
+  plate.width=plate.height=1;
   detected=null;lastSeen=0;lastDetect=0;lastVideo=-1;
   comparing=false;ui.compare.setAttribute('aria-pressed','false');
   label('compare','Показать оригинал');
@@ -41,15 +43,28 @@ function draw(input,landmarks, transform=null) {
   if(!iw||!ih)return;
   const ratio=Math.min(1,960/Math.max(iw,ih));const w=Math.max(1,Math.round(iw*ratio)),h=Math.max(1,Math.round(ih*ratio));
   const c=ui.output;if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
-  ctx.resetTransform();ctx.fillStyle='#0b0d16';ctx.fillRect(0,0,w,h);ctx.save();
+  // Single, unmirrored plate for color sampling. Mirror only final presentation.
+  if(plate.width!==w||plate.height!==h){plate.width=w;plate.height=h;}
+  plateCtx.resetTransform();
+  if(transform){
+    plateCtx.fillStyle='#0b0d16';plateCtx.fillRect(0,0,w,h);
+    plateCtx.translate(w/2+transform.x*w,h/2+transform.y*h);plateCtx.rotate(transform.angle);
+    plateCtx.scale(transform.scale,transform.scale);plateCtx.translate(-w/2,-h/2);
+  }
+  plateCtx.drawImage(input,0,0,w,h);
+  ctx.resetTransform();ctx.save();
   if(ui.mirror.checked&&mode==='camera'){ctx.translate(w,0);ctx.scale(-1,1);}
-  if(transform){ctx.save();ctx.translate(w/2+transform.x*w,h/2+transform.y*h);ctx.rotate(transform.angle);ctx.scale(transform.scale,transform.scale);ctx.translate(-w/2,-h/2);}
-  ctx.drawImage(input,0,0,w,h);
-  if(transform)ctx.restore();
+  ctx.drawImage(plate,0,0);
   if(landmarks&&!comparing){
-    const render=getMesh();
-    render.draw(landmarks,w,h,Number(ui.strength.value)/100);
-    ctx.drawImage(render.canvas,0,0,w,h);
+    const render=getMesh(), left=landmarks[234],right=landmarks[454],nose=landmarks[1];
+    let strength=Number(ui.strength.value)/100;
+    if(mode==='camera'&&left&&right&&nose){
+      const ratio=Math.abs(Math.hypot(nose.x-left.x,nose.y-left.y)-Math.hypot(nose.x-right.x,nose.y-right.y)) /
+        Math.max(.001,Math.hypot(left.x-right.x,left.y-right.y));
+      // At a profile angle the single source image has no matching hidden side.
+      strength*=1-Math.min(1,Math.max(0,(ratio-.48)/.44))*.88;
+    }
+    if(render.draw(landmarks,w,h,strength,plate,ui.relight?.checked!==false))ctx.drawImage(render.canvas,0,0,w,h);
   }
   ctx.restore();
 }
@@ -206,6 +221,20 @@ ui.compare.addEventListener('click',()=>{
 });
 ui.strength.addEventListener('input',()=>say('strength-value',ui.strength.value+'%'));
 ui.snapshot.addEventListener('click',snap);
+const stage=ui['stage-card'];
+function expanded(){
+  const on=document.fullscreenElement===stage||stage.classList.contains('is-expanded');
+  ui.expand.setAttribute('aria-pressed',String(on));label('expand',on?'Свернуть окно':'Во весь экран');
+}
+ui.expand.addEventListener('click',async()=>{
+  if(document.fullscreenElement===stage){await document.exitFullscreen();return;}
+  if(stage.classList.contains('is-expanded')){stage.classList.remove('is-expanded');expanded();return;}
+  if(stage.requestFullscreen){try{await stage.requestFullscreen();expanded();return;}catch{}}
+  stage.classList.add('is-expanded');expanded();
+});
+document.addEventListener('fullscreenchange',expanded);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&stage.classList.contains('is-expanded')){stage.classList.remove('is-expanded');expanded();}});
+
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode!=='off')stop();});
 window.addEventListener('pagehide',()=>{if(mode!=='off')stop();});
 present(false);

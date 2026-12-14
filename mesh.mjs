@@ -7,24 +7,58 @@ const VERTEX = `
   attribute float a_feather;
   varying mediump vec2 v_uv;
   varying mediump float v_feather;
+  varying mediump vec2 v_pos;
   void main() {
     gl_Position = vec4(a_target.x * 2.0 - 1.0, 1.0 - a_target.y * 2.0, 0.0, 1.0);
     v_uv = a_uv;
+    v_pos = a_target;
     v_feather = a_feather;
   }
 `;
 const FRAGMENT = `
   precision mediump float;
   uniform sampler2D u_photo;
+  uniform sampler2D u_light;
+  uniform vec2 u_sourceStep;
+  uniform vec2 u_targetStep;
+  uniform float u_relight;
   uniform float u_opacity;
   varying mediump vec2 v_uv;
+  varying mediump vec2 v_pos;
   varying mediump float v_feather;
+  const vec3 Y = vec3(.299,.587,.114);
+  vec3 lowpass(sampler2D tex, vec2 uv, vec2 d) {
+    return .16 * texture2D(tex, uv).rgb
+      + .115 * (texture2D(tex, uv + vec2(d.x,0.)).rgb + texture2D(tex, uv - vec2(d.x,0.)).rgb
+      + texture2D(tex, uv + vec2(0.,d.y)).rgb + texture2D(tex, uv - vec2(0.,d.y)).rgb)
+      + .095 * (texture2D(tex, uv + d).rgb + texture2D(tex, uv - d).rgb
+      + texture2D(tex, uv + vec2(d.x,-d.y)).rgb + texture2D(tex, uv + vec2(-d.x,d.y)).rgb);
+  }
   void main() {
     vec4 base = texture2D(u_photo, v_uv);
     vec2 rim = min(v_uv, vec2(1.0) - v_uv);
-    float alpha = base.a * u_opacity * smoothstep(0.0, 1.0, v_feather)
-                * smoothstep(0.0, 0.012, min(rim.x, rim.y));
-    gl_FragColor = vec4(base.rgb * alpha, alpha);
+    float feather = smoothstep(0.0, 1.0, v_feather);
+    float alpha = base.a * u_opacity * feather * smoothstep(0.0, 0.012, min(rim.x, rim.y));
+    vec3 color = base.rgb;
+    if (u_relight > .5) {
+      vec3 sourceLow = lowpass(u_photo, v_uv, u_sourceStep);
+      vec3 liveLow = lowpass(u_light, v_pos, u_targetStep);
+      float y = dot(base.rgb,Y), ys = dot(sourceLow,Y), yt = dot(liveLow,Y);
+      float detail = y - ys;
+      // The mask keeps fine portrait features, but no longer inherits the
+      // original photo's broad shadows or its clipped specular highlights.
+      float d = detail < 0.0 ? detail * .86 : detail / (1.0 + 3.5 * detail);
+      float bright = smoothstep(.56,.96,y) * smoothstep(.04,.23,detail);
+      d *= 1.0 - .3 * bright;
+      float lightMix = mix(.97,.82,feather);
+      float light = mix(ys,yt,lightMix) + d;
+      vec3 sourceChroma = sourceLow - vec3(ys);
+      vec3 liveChroma = liveLow - vec3(yt);
+      vec3 detailChroma = base.rgb - vec3(y) - sourceChroma;
+      vec3 chroma = mix(sourceChroma,liveChroma,mix(.96,.68,feather)) + detailChroma * .66;
+      color = clamp(vec3(light) + chroma, 0.0, 1.0);
+    }
+    gl_FragColor = vec4(color * alpha, alpha);
   }
 `;
 
@@ -151,7 +185,7 @@ export function buildSource(points, edges, oval, aspect = 1) {
   const limits = [...new Set(outer.flatMap(([a, b]) => [a, b]))];
   const xs = limits.map(i => px[i]), ys = limits.map(i => py[i]);
   const scale = Math.max(0.02, Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)));
-  const ovalWidth = 0.105 * scale;
+  const ovalWidth = 0.143 * scale;
   const holeWidth = 0.024 * scale;
   const staticVertices = new Float32Array(count * 3);
   function feather(p, list, width) {
@@ -198,11 +232,14 @@ function pipeline(gl) {
   }
   const out = {
     program,
-    mesh: gl.createBuffer(), uv: gl.createBuffer(), target: gl.createBuffer(), photo: gl.createTexture(),
+    mesh: gl.createBuffer(), uv: gl.createBuffer(), target: gl.createBuffer(), photo: gl.createTexture(), light: gl.createTexture(),
     uvLoc: gl.getAttribLocation(program, "a_uv"),
     targetLoc: gl.getAttribLocation(program, "a_target"),
     featherLoc: gl.getAttribLocation(program, "a_feather"),
     opacityLoc: gl.getUniformLocation(program, "u_opacity"),
+    relightLoc: gl.getUniformLocation(program, "u_relight"),
+    sourceStep: gl.getUniformLocation(program, "u_sourceStep"),
+    targetStep: gl.getUniformLocation(program, "u_targetStep"),
   };
   gl.useProgram(program);
   gl.activeTexture(gl.TEXTURE0);
@@ -210,6 +247,13 @@ function pipeline(gl) {
   gl.uniform1i(gl.getUniformLocation(program, "u_photo"), 0);
   [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE));
   [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR));
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, out.light);
+  gl.uniform1i(gl.getUniformLocation(program, "u_light"), 1);
+  [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE));
+  [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR));
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,255]));
+  gl.activeTexture(gl.TEXTURE0);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   gl.clearColor(0, 0, 0, 0);
@@ -222,6 +266,8 @@ export function createMesh() {
   const opts = {alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false};
   const gl = canvas.getContext("webgl", opts) || canvas.getContext("experimental-webgl", opts);
   if (!gl) throw new Error("Для примерки лица нужен браузер с WebGL.");
+  const small = document.createElement("canvas");
+  const lighting = small.getContext("2d", {alpha:false});
   let gpu = pipeline(gl), source = null, target = null, photo = null, lost = false;
 
   function clear() {
@@ -263,6 +309,7 @@ export function createMesh() {
     const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     if (limit && (w > limit || h > limit)) throw new Error("Слишком большое фото для графики браузера.");
     const data = buildSource(sourceLandmarks, edges, oval, w / h);
+    data.step = faceStep(sourceLandmarks, w / h);
     const prevTarget = target;
     target = new Float32Array(data.count * 2);
     try {
@@ -277,7 +324,13 @@ export function createMesh() {
     return true;
   }
 
-  function draw(targetLandmarks, width, height, opacity = 1) {
+  function faceStep(p, aspect) {
+    const width = Math.hypot((p[454].x-p[234].x)*aspect,p[454].y-p[234].y);
+    const r = Math.min(.18, Math.max(.018, width * .092));
+    return [r / aspect, r];
+  }
+
+  function draw(targetLandmarks, width, height, opacity = 1, liveFrame = null, relight = true) {
     if (lost || gl.isContextLost()) return false;
     const w = Math.round(width), h = Math.round(height);
     if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w < 1 || h < 1) return false;
@@ -294,6 +347,20 @@ export function createMesh() {
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, gpu.target);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, target);
+    const blend = Boolean(liveFrame && lighting && relight);
+    gl.uniform1f(gpu.relightLoc, Number(blend));
+    if (blend) {
+      const ratio = Math.min(1,256 / Math.max(w,h));
+      const sw = Math.max(1,Math.round(w*ratio)), sh = Math.max(1,Math.round(h*ratio));
+      if (small.width !== sw || small.height !== sh) { small.width = sw; small.height = sh; }
+      lighting.drawImage(liveFrame,0,0,sw,sh);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, gpu.light);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,small);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform2fv(gpu.sourceStep, source.step);
+      gl.uniform2fv(gpu.targetStep, faceStep(targetLandmarks, w/h));
+    }
     gl.uniform1f(gpu.opacityLoc, Math.min(opacity, 1));
     gl.drawElements(gl.TRIANGLES, source.indices.length, gl.UNSIGNED_SHORT, 0);
     return true;
