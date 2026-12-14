@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101218">
+<meta name="description" content="Пиши печатные буквы пальцем перед камерой. Воздушные чернила распознают их и соберут в слово.">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Воздушные чернила</title>
+<link rel="stylesheet" href="./style.css?v=1">
+<link rel="icon" href="./mark.svg" type="image/svg+xml">
+<script type="module" src="./app.mjs?v=1"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M4 18c3.5-1 2.8-10.2 7-10.2 2.7 0 1 5.8 3.4 5.8 1.7 0 2.4-3.2 4.6-3.7"/><path d="M18 3v4m-2-2h4M4 21h16"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 4-2a.7.7 0 0 1 1 .7v6.6a.7.7 0 0 1-1 .7l-4-2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7Z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="m9 6-5 5 5 5M4 11h11a5 5 0 1 1 0 10"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11"/></symbol>
+  <symbol id="i-clear" viewBox="0 0 24 24"><path d="M3.5 6.8h17M8.5 6.8V4.2h7v2.6m3.3.1-1.1 13H6.3l-1.1-13m4.8 3.9v5.5m4-5.5v5.5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 7.5 3.3v5.2c0 4-3 7.2-7.5 9.5C7.5 18.7 4.5 15.5 4.5 11.5V6.3L12 3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-draw" viewBox="0 0 24 24"><path d="M5 15 15.6 4.4a2.8 2.8 0 0 1 4 4L9 19l-5 1Z M13.6 6.4l4 4"/></symbol>
+</svg>
+<header class="top wrap">
+  <a class="brand" href="./" aria-label="Воздушные чернила, начало"><span class="brand-icon"><svg><use href="#i-mark"/></svg></span>ВОЗДУШНЫЕ ЧЕРНИЛА</a>
+  <span class="private"><svg><use href="#i-shield"/></svg> Видео остаётся на устройстве</span>
+</header>
+<main class="wrap">
+  <div class="hero">
+    <div><p class="eyebrow"><span></span> ЖЕСТОВАЯ ПИСЬМЕННОСТЬ</p>
+      <h1>Пиши в <i>воздухе.</i></h1>
+      <p>Веди пальцем перед камерой, будто пишешь на стекле. Буквы соберутся в слово прямо на экране.</p>
+    </div>
+    <div class="hero-actions">
+      <button class="primary" id="cameraBtn" type="button"><svg><use href="#i-video"/></svg><span>Включить камеру</span></button>
+      <button class="secondary" id="demoBtn" type="button"><svg><use href="#i-play"/></svg><span>Показать пример</span></button>
+    </div>
+  </div>
+  <section class="workspace" aria-label="Рабочая область">
+    <div class="ink-card">
+      <header class="card-top">
+        <div class="card-label"><svg><use href="#i-draw"/></svg> Поле письма</div>
+        <div class="mode"><span class="mode-dot"></span><span id="cameraStatus" role="status">Без камеры</span></div>
+      </header>
+      <div class="stage" id="stage" data-camera="off">
+        <video id="video" muted playsinline aria-hidden="true"></video>
+        <div class="stage-grid" aria-hidden="true"></div>
+        <div class="guide" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b><b></b></div>
+        <div class="stage-empty" id="emptyInk">
+          <svg class="hand" viewBox="0 0 126 107" fill="none" aria-hidden="true">
+            <path class="hand-orbit" d="M14 57a48 32 0 1 1 96 0 48 32 0 0 1-96 0Z M63 9v9 M63 96v-9 M11 56h9m95 0h-9"/>
+            <path class="hand-line" d="M65 86c-7-1-16-5-19-11L34 53c-2-4 4-8 8-3l8 9V27c0-8 11-8 11 0v20c1-6 10-5 10 1 2-5 10-3 10 2 4-4 11-1 11 4v12c0 10-7 19-16 20Z"/>
+            <path class="hand-cursor" d="M56 14v9m-5-5h10M100 26v10m-5-5h10M27 73v7m-4-3h8"/>
+            <circle class="hand-ring" cx="56" cy="19" r="10"/>
+          </svg>
+          <strong>Твоя буква появится здесь</strong>
+          <span>Включи камеру или попробуй написать мышью.</span>
+        </div>
+        <canvas id="ink" tabindex="0" aria-label="Поле для рисования печатной буквы мышью, касанием или жестом"></canvas>
+        <div class="stage-tag" id="stageTag"><span class="stage-dot"></span><span>Мышь или касание</span></div>
+        <div class="stage-status" id="stageStatus" hidden role="status"></div>
+      </div>
+      <div class="pad-controls">
+        <div class="group">
+          <button class="minor" type="button" id="undoBtn" aria-label="Отменить штрих или удалить букву"><svg><use href="#i-undo"/></svg><span>Назад</span></button>
+          <button class="minor" type="button" id="clearBtn"><svg><use href="#i-clear"/></svg><span>Очистить</span></button>
+        </div>
+        <button id="acceptBtn" class="primary compact" type="button" disabled><svg><use href="#i-check"/></svg> Добавить букву</button>
+      </div>
+    </div>
+    <aside class="side" aria-label="Распознавание и подсказки">
+      <section class="reading">
+        <header class="reading-top"><h2>Что получилось</h2><div class="lang" aria-label="Алфавит"><button type="button" id="ru" aria-pressed="true">АБВ</button><button type="button" id="en" aria-pressed="false">ABC</button></div></header>
+        <div class="transcript">
+          <span class="overline">ТВОЁ СЛОВО</span>
+          <output id="word" aria-live="polite" data-empty="true">…</output>
+          <div class="word-tools"><button class="word-action" type="button" id="spaceBtn" disabled>Пробел</button><button class="word-action" type="button" id="copyBtn" disabled><svg><use href="#i-copy"/></svg> <span>Копировать</span></button></div>
+        </div>
+        <div class="candidates">
+          <p id="letterHint" role="status">Возможные буквы появятся после штриха.</p>
+          <div id="letters" class="chips" aria-label="Варианты букв"></div>
+          <div id="wordChoices" class="word-choices" aria-label="Подсказки слов" hidden></div>
+        </div>
+      </section>
+      <section class="how">
+        <h2>Как писать</h2>
+        <p id="gestureHelp">Сведи большой и указательный пальцы и рисуй. Разведи их, чтобы оторвать «перо».</p>
+        <p>Пиши печатными, по одной букве. Следующий штрих начни быстро. Пауза около полутора секунд добавит букву.</p>
+        <div class="prefs">
+          <label for="gesture">Жест</label>
+          <select id="gesture"><option value="pinch">Щипок</option><option value="point">Указательный палец</option></select>
+          <label class="toggle-label" for="auto">Добавлять после паузы</label>
+          <label class="toggle"><input type="checkbox" id="auto" checked><span></span></label>
+        </div>
+      </section>
+    </aside>
+  </section>
+  <footer class="bottom"><span>Подсказку можно выбрать, если программа не угадала.</span><span><kbd>Enter</kbd> добавить букву <span class="sep">·</span> <kbd>Esc</kbd> очистить поле</span></footer>
+</main>
+</body>
+</html>
