@@ -1,10 +1,14 @@
-# Воздушные чернила
+# Зеркало · Студия лица
 
-Static browser app. Enable the camera explicitly, use pinch or the index-finger gesture,
-and write one printed letter at a time. Camera frames stay in the browser. Mouse and
-touch draw on the same canvas, and the sample works without the camera.
+[Открыть на GitHub Pages](https://danushka1010.github.io/air-ink/)
 
-The hand detector is MediaPipe Tasks Vision with locally bundled runtime and model.
-Stroke scoring and the small optional dictionaries run locally. The app has no backend,
-camera upload, analytics, microphones, external font calls, or persistent user data.
-Camera use requires HTTPS or localhost. Serve `dist` as static assets.
+Выбери портрет, включи камеру и посмотри прямо в объектив. Вместо записи работает живой предпросмотр: браузер находит точки лица и накладывает деформированную фотографию по движению головы и мимике. Для теста без камеры есть встроенный пример из двух изображений. Снимок сохраняется только по кнопке; на нём есть отметка об эффекте. Это визуальная маска, не генерация нового видео.
+
+Кадры и выбранные фото обрабатываются в браузере, не отправляются на сервер и не сохраняются сайтом. Микрофон не используется. Камера работает только по кнопке на HTTPS или localhost и останавливается при смене вкладки. В приложении нет рисования или жестов пальцами.
+
+## Локальный запуск
+Запусти статический сервер из папки с `index.html`, например `python -m http.server 8000`, и открой `http://localhost:8000`.
+
+## Использованные материалы
+- MediaPipe Tasks Vision 0.10.21 и Face Landmarker: см. [vendor/NOTICE.txt](vendor/NOTICE.txt).
+- Синтетические демо-портреты: Reto Wyss, [Syn-Vis-v0](https://huggingface.co/datasets/retowyss/Syn-Vis-v0#license), CC0 для изображений; примеры 001-0014 и 001-0046, уменьшены до 768 px.
